@@ -30,6 +30,9 @@ func handler(ctx context.Context, instance *DeviceInstance, rawEvt any) {
 	chatStorageRepo := instance.GetChatStorage()
 	client := instance.GetClient()
 
+	// wa-mac companion bookkeeping (pairing progress, read markers).
+	handleWamacEvent(ctx, instance, rawEvt)
+
 	switch evt := rawEvt.(type) {
 	case *events.DeleteForMe:
 		handleDeleteForMe(ctx, evt, chatStorageRepo, instance.JID(), client)

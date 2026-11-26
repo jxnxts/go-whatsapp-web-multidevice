@@ -101,6 +101,12 @@ func initEnvConfig() {
 	if envOs := viper.GetString("app_os"); envOs != "" {
 		config.AppOs = envOs
 	}
+	if viper.IsSet("app_os_append_version") {
+		config.AppOsAppendVersion = viper.GetBool("app_os_append_version")
+	}
+	if envPairName := viper.GetString("app_pair_display_name"); envPairName != "" {
+		config.AppPairClientDisplayName = envPairName
+	}
 	if envBasicAuth := viper.GetString("app_basic_auth"); envBasicAuth != "" {
 		credential := strings.Split(envBasicAuth, ",")
 		config.AppBasicAuthCredential = credential

@@ -184,6 +184,7 @@ func restServer(_ *cobra.Command, _ []string) {
 		rest.InitRestMessage(r, messageUsecase, sendUsecase)
 		rest.InitRestGroup(r, groupUsecase)
 		rest.InitRestNewsletter(r, newsletterUsecase)
+		rest.InitRestWamac(r, chatStorageRepo)
 		websocket.RegisterRoutes(r, appUsecase)
 	}
 

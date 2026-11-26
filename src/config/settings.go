@@ -6,14 +6,30 @@ import (
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 )
 
+// DeviceOsName is the device name registered with WhatsApp.
+func DeviceOsName() string {
+	if !AppOsAppendVersion {
+		return AppOs
+	}
+	return AppOs + " " + AppVersion
+}
+
 var (
-	AppVersion             = "v9.7.0"
-	AppPort                = "3000"
-	AppHost                = "0.0.0.0"
-	AppDebug               = false
-	AppOs                  = "GOWA"
-	AppPlatform            = waCompanionReg.DeviceProps_PlatformType(1)
-	AppBasicAuthCredential []string
+	AppVersion  = "v9.7.0"
+	AppPort     = "3000"
+	AppHost     = "0.0.0.0"
+	AppDebug    = false
+	AppOs       = "GOWA"
+	AppPlatform = waCompanionReg.DeviceProps_PlatformType(1)
+	// AppOsAppendVersion appends AppVersion to AppOs in the device name shown
+	// under "Linked devices" on the phone ("GOWA v9.7.0"). Set it to false to
+	// show AppOs alone.
+	AppOsAppendVersion = true
+	// AppPairClientDisplayName is the "Browser (OS)" label sent with a
+	// phone-number pairing request; the phone shows it in the pairing
+	// notification. whatsmeow requires that format.
+	AppPairClientDisplayName = "Chrome (Linux)"
+	AppBasicAuthCredential   []string
 	// AppAllowUnauthenticated exposes device admin, send, logout, and MCP
 	// routes without Basic Auth. It is required when credentials are empty and
 	// AppHost is not a loopback address (the default 0.0.0.0). Loopback binds
