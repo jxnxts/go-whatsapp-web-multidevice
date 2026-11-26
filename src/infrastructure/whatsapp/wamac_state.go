@@ -1,6 +1,7 @@
 package whatsapp
 
-// wa-mac companion helpers: pairing progress and a per-chat read marker.
+// wa-mac companion helpers: pairing progress, a per-chat read marker and the
+// event hooks for the chat lists (see wamac_lists.go).
 //
 // GOWA keeps the messages it receives but not whether the owner already read
 // them on the phone. The read marker records, per chat, the newest moment the
@@ -330,5 +331,11 @@ func handleWamacEvent(ctx context.Context, instance *DeviceInstance, rawEvt any)
 		handleWamacMarkChatAsRead(ctx, evt, deviceID, client)
 	case *events.HistorySync:
 		handleWamacHistorySync(ctx, evt, deviceID, client)
+	case *events.LabelEdit:
+		handleWamacLabelEdit(evt, deviceID)
+	case *events.LabelAssociationChat:
+		handleWamacLabelChat(ctx, evt, deviceID, client)
+	case *events.Connected:
+		resyncWamacListsOnce(instance)
 	}
 }

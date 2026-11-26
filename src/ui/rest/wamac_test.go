@@ -2,6 +2,8 @@ package rest
 
 import (
 	"database/sql"
+	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,8 +12,10 @@ import (
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/chatstorage"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/whatsapp"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/sqlite"
+	"github.com/gofiber/fiber/v3"
 	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/proto/waSyncAction"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestBuildWamacLabelEditDefaultsToCustomList(t *testing.T) {
@@ -132,5 +136,56 @@ func TestCollectWamacInboxOnlyReceivedAndUnreadFilter(t *testing.T) {
 	out, _ = CollectWamacInbox(repo, dev, since, 1, false, nil)
 	if len(out) != 1 || out[0].ID != "A2" {
 		t.Fatalf("limit not applied: %+v", out)
+	}
+}
+
+func TestWamacListsEndpoint(t *testing.T) {
+	restore := whatsapp.UseWamacListsFile(filepath.Join(t.TempDir(), "lists.json"))
+	defer restore()
+	whatsapp.ApplyWamacLabelEdit("slot", "100", &waSyncAction.LabelEditAction{Name: proto.String("Work")}, time.Time{})
+	whatsapp.ApplyWamacLabelChat("slot", "100", []string{"5561911112222@s.whatsapp.net"}, true, time.Time{})
+	whatsapp.ApplyWamacLabelEdit("slot", "101", &waSyncAction.LabelEditAction{Name: proto.String("Gone"), Deleted: proto.Bool(true)}, time.Time{})
+
+	device := whatsapp.NewDeviceInstance("slot", nil, nil)
+	app := fiber.New()
+	app.Use(func(c fiber.Ctx) error {
+		c.Locals("device", device)
+		return c.Next()
+	})
+	InitRestWamac(app, nil)
+
+	resp, err := app.Test(httptest.NewRequest("GET", "http://example.com/wa-mac/lists", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != fiber.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var body struct {
+		Results WamacListsResult `json:"results"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	r := body.Results
+	if r.Count != 2 || r.SyncedAt != nil {
+		t.Fatalf("unexpected result: %+v", r)
+	}
+	if r.Lists[0].ID != "100" || r.Lists[0].Name != "Work" || r.Lists[0].Deleted || len(r.Lists[0].JIDs) != 1 {
+		t.Fatalf("unexpected list: %+v", r.Lists[0])
+	}
+	if r.Lists[1].ID != "101" || !r.Lists[1].Deleted || r.Lists[1].JIDs == nil {
+		t.Fatalf("deleted list should be listed with deleted=true and an empty jids array: %+v", r.Lists[1])
+	}
+}
+
+func TestBuildWamacListsResultReportsSyncTime(t *testing.T) {
+	restore := whatsapp.UseWamacListsFile(filepath.Join(t.TempDir(), "lists.json"))
+	defer restore()
+	at := time.Unix(1_800_000_000, 0).UTC()
+	whatsapp.MarkWamacListsSynced("slot", at)
+	r := BuildWamacListsResult("slot")
+	if r.Count != 0 || r.SyncedAt == nil || !r.SyncedAt.Equal(at) {
+		t.Fatalf("unexpected result: %+v", r)
 	}
 }

@@ -1,8 +1,10 @@
 package rest
 
 // Endpoints used by the wa-mac companion (the `wa` CLI on the owner's Mac):
-// mute, mark as unread, labels/lists, pairing progress and a read-only inbox
-// of the messages this device received. Nothing here sends read receipts.
+// mute, mark as unread, labels/lists (and the lists this device knows, since
+// WhatsApp Desktop for Mac does not show them), pairing progress and a
+// read-only inbox of the messages this device received. Nothing here sends
+// read receipts.
 
 import (
 	"context"
@@ -43,6 +45,8 @@ func InitRestWamac(app fiber.Router, chatStorage domainChatStorage.IChatStorageR
 	app.Post("/chat/:chat_jid/read", rest.MarkChatRead)
 	app.Post("/chat/:chat_jid/label", rest.LabelChat)
 	app.Post("/label", rest.EditLabel)
+	app.Get("/wa-mac/lists", rest.Lists)
+	app.Post("/wa-mac/lists/resync", rest.ResyncLists)
 	return rest
 }
 
@@ -293,6 +297,59 @@ func (h *Wamac) EditLabel(c fiber.Ctx) error {
 		"label_id": req.LabelID, "name": req.Name, "deleted": req.Deleted,
 		"type": patch.Mutations[0].Value.GetLabelEditAction().GetType().String(),
 	})
+}
+
+// WamacListsResult is the body of GET /wa-mac/lists.
+type WamacListsResult struct {
+	Count    int                  `json:"count"`
+	Lists    []whatsapp.WamacList `json:"lists"`
+	SyncedAt *time.Time           `json:"synced_at"`
+}
+
+// BuildWamacListsResult wraps the stored lists of a device for the API.
+func BuildWamacListsResult(deviceID string) WamacListsResult {
+	lists, synced := whatsapp.GetWamacLists(deviceID)
+	out := WamacListsResult{Count: len(lists), Lists: lists}
+	if !synced.IsZero() {
+		out.SyncedAt = &synced
+	}
+	return out
+}
+
+func (h *Wamac) resync(c fiber.Ctx) (string, error) {
+	instance, client, ctx := wamacClient(c)
+	deviceID := wamacStorageDeviceID(instance, client)
+	if deviceID == "" {
+		return "", pkgError.ValidationError("device identification required")
+	}
+	if client == nil {
+		return "", pkgError.ErrWaCLI
+	}
+	utils.MustLogin(client)
+	return deviceID, whatsapp.ResyncWamacLists(ctx, client, deviceID)
+}
+
+// Lists returns the chat lists this device knows, deleted ones included (with
+// deleted=true). With resync=true it first re-fetches the lists from WhatsApp.
+func (h *Wamac) Lists(c fiber.Ctx) error {
+	if fiber.Query[bool](c, "resync", false) {
+		deviceID, err := h.resync(c)
+		utils.PanicIfNeeded(err)
+		return wamacOK(c, "wa-mac lists", BuildWamacListsResult(deviceID))
+	}
+	instance, client, _ := wamacClient(c)
+	deviceID := wamacStorageDeviceID(instance, client)
+	if deviceID == "" {
+		return wamacBadRequest(c, "device identification required")
+	}
+	return wamacOK(c, "wa-mac lists", BuildWamacListsResult(deviceID))
+}
+
+// ResyncLists re-fetches every list and its chats from WhatsApp.
+func (h *Wamac) ResyncLists(c fiber.Ctx) error {
+	deviceID, err := h.resync(c)
+	utils.PanicIfNeeded(err)
+	return wamacOK(c, "wa-mac lists resynced", BuildWamacListsResult(deviceID))
 }
 
 // ---------------------------------------------------------------- inbox
