@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waSyncAction"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -95,5 +96,22 @@ func TestWamacPairState(t *testing.T) {
 	}
 	if GetPairState("unknown-device").State != "idle" {
 		t.Fatal("unknown device should be idle")
+	}
+}
+
+func TestWamacHistorySyncSeedsOnlyFullyReadChats(t *testing.T) {
+	withTempReadMarks(t)
+	dev := "dev@s.whatsapp.net"
+	ts := uint64(time.Now().Add(-time.Hour).Unix())
+	evt := &events.HistorySync{Data: &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{
+		{ID: proto.String("5561911112222@s.whatsapp.net"), ConversationTimestamp: proto.Uint64(ts)},
+		{ID: proto.String("5561933334444@s.whatsapp.net"), ConversationTimestamp: proto.Uint64(ts), UnreadCount: proto.Uint32(2)},
+	}}}
+	handleWamacHistorySync(t.Context(), evt, dev, nil)
+	if got := GetReadMark(dev, "5561911112222@s.whatsapp.net").ReadUntil; got.Unix() != int64(ts) {
+		t.Fatalf("read chat not seeded: %v", got)
+	}
+	if !GetReadMark(dev, "5561933334444@s.whatsapp.net").ReadUntil.IsZero() {
+		t.Fatal("chat with unread messages must stay unknown")
 	}
 }

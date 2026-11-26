@@ -175,6 +175,36 @@ func (s *readMarkStore) update(deviceID, chatJID string, fn func(ReadMark) ReadM
 	s.saveLocked()
 }
 
+// updateMany applies fn to several chats and saves once.
+func (s *readMarkStore) updateMany(deviceID string, chats []string, fn func(ReadMark, string) ReadMark) {
+	if deviceID == "" || len(chats) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loadLocked()
+	byChat := s.marks[deviceID]
+	if byChat == nil {
+		byChat = map[string]ReadMark{}
+		s.marks[deviceID] = byChat
+	}
+	changed := false
+	for _, chat := range chats {
+		if chat == "" {
+			continue
+		}
+		before := byChat[chat]
+		after := fn(before, chat)
+		if after != before {
+			byChat[chat] = after
+			changed = true
+		}
+	}
+	if changed {
+		s.saveLocked()
+	}
+}
+
 func (s *readMarkStore) get(deviceID, chatJID string) ReadMark {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -252,6 +282,8 @@ func handleWamacHistorySync(ctx context.Context, evt *events.HistorySync, device
 	if evt == nil || evt.Data == nil {
 		return
 	}
+	until := map[string]time.Time{}
+	var keys []string
 	for _, conv := range evt.Data.GetConversations() {
 		if conv.GetUnreadCount() != 0 || conv.GetMarkedAsUnread() {
 			continue // unknown position: leave it counted as unread
@@ -265,9 +297,19 @@ func handleWamacHistorySync(ctx context.Context, evt *events.HistorySync, device
 			continue
 		}
 		for _, key := range wamacChatKeys(ctx, jid, client) {
-			MarkChatReadUntil(deviceID, key, time.Unix(int64(ts), 0))
+			if _, seen := until[key]; !seen {
+				keys = append(keys, key)
+			}
+			until[key] = time.Unix(int64(ts), 0).UTC()
 		}
 	}
+	// One write for the whole batch: a history sync carries many chats.
+	readMarks.updateMany(deviceID, keys, func(m ReadMark, chat string) ReadMark {
+		if t := until[chat]; t.After(m.ReadUntil) {
+			m.ReadUntil = t
+		}
+		return m
+	})
 }
 
 // handleWamacEvent is called from the main event handler for every event.
