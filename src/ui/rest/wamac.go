@@ -131,7 +131,8 @@ func (h *Wamac) MuteChat(c fiber.Ctx) error {
 	if err != nil {
 		return wamacBadRequest(c, err.Error())
 	}
-	patch := appstate.BuildMute(target, req.Muted, time.Duration(req.DurationSeconds)*time.Second)
+	chat := utils.ResolveAppStateChat(ctx, client, target)
+	patch := utils.BuildMutePatch(chat, req.Muted, time.Duration(req.DurationSeconds)*time.Second)
 	utils.PanicIfNeeded(client.SendAppState(ctx, patch))
 	return wamacOK(c, "Chat mute updated", map[string]any{
 		"chat_jid": target.String(), "muted": req.Muted, "duration_seconds": req.DurationSeconds,
@@ -144,7 +145,9 @@ type wamacReadRequest struct {
 	Read bool `json:"read"`
 }
 
-func (h *Wamac) lastMessageKey(deviceID string, chat types.JID) (time.Time, *waCommon.MessageKey) {
+// lastMessageKey finds the newest stored message of chat (stored under its
+// phone-number form) and keys it to keyChat, the form the patch is indexed by.
+func (h *Wamac) lastMessageKey(deviceID string, chat, keyChat types.JID) (time.Time, *waCommon.MessageKey) {
 	if h.ChatStorage == nil || deviceID == "" {
 		return time.Now(), nil
 	}
@@ -154,7 +157,7 @@ func (h *Wamac) lastMessageKey(deviceID string, chat types.JID) (time.Time, *waC
 	}
 	m := msgs[0]
 	key := &waCommon.MessageKey{
-		RemoteJID: proto.String(chat.String()),
+		RemoteJID: proto.String(keyChat.String()),
 		FromMe:    proto.Bool(m.IsFromMe),
 		ID:        proto.String(m.ID),
 	}
@@ -181,8 +184,9 @@ func (h *Wamac) MarkChatRead(c fiber.Ctx) error {
 		return wamacBadRequest(c, err.Error())
 	}
 	deviceID := wamacStorageDeviceID(instance, client)
-	ts, key := h.lastMessageKey(deviceID, target)
-	patch := appstate.BuildMarkChatAsRead(target, req.Read, ts, key)
+	chat := utils.ResolveAppStateChat(ctx, client, target)
+	ts, key := h.lastMessageKey(deviceID, target, chat.Primary)
+	patch := utils.BuildMarkReadPatch(chat, req.Read, ts, key)
 	utils.PanicIfNeeded(client.SendAppState(ctx, patch))
 	if req.Read {
 		whatsapp.MarkChatReadUntil(deviceID, target.String(), time.Now())
