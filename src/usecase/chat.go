@@ -12,7 +12,6 @@ import (
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/utils"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/validations"
 	"github.com/sirupsen/logrus"
-	"go.mau.fi/whatsmeow/appstate"
 	"go.mau.fi/whatsmeow/types"
 )
 
@@ -307,8 +306,9 @@ func (service serviceChat) PinChat(ctx context.Context, request domainChat.PinCh
 		return response, err
 	}
 
-	// Build pin patch using whatsmeow's BuildPin
-	patchInfo := appstate.BuildPin(targetJID, request.Pinned)
+	// Index the patch by the chat form the phone uses (the LID for one-to-one
+	// chats); unpinning also clears a pin left under the phone number.
+	patchInfo := utils.BuildPinPatch(utils.ResolveAppStateChat(ctx, client, targetJID), request.Pinned)
 
 	// Send app state update
 	if err = client.SendAppState(ctx, patchInfo); err != nil {
@@ -404,8 +404,8 @@ func (service serviceChat) ArchiveChat(ctx context.Context, request domainChat.A
 		return response, err
 	}
 
-	// Build archive patch using whatsmeow's BuildArchive
-	patchInfo := appstate.BuildArchive(targetJID, request.Archived, time.Now(), nil)
+	// Index the patch by the chat form the phone uses (the LID for one-to-one chats)
+	patchInfo := utils.BuildArchivePatch(utils.ResolveAppStateChat(ctx, client, targetJID), request.Archived, time.Now())
 
 	// Send app state update
 	if err = client.SendAppState(ctx, patchInfo); err != nil {
